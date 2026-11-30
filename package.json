@@ -2,6 +2,7 @@
   "name": "realestate-estimator",
   "version": "1.0.0",
   "private": true,
+  "type": "module",
   "workspaces": ["server", "web"],
   "scripts": {
     "dev:server": "npm -w server run dev",
