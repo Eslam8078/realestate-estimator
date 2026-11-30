@@ -12,6 +12,10 @@ export default defineConfig({
   build: {
     outDir: 'dist',
     sourcemap: false,
+    rollupOptions: {
+      // Two apps: the public site (index.html) and the separate admin console (admin.html -> /admin).
+      input: { main: 'index.html', admin: 'admin.html' },
+    },
   },
   test: {
     environment: 'node',

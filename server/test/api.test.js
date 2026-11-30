@@ -13,7 +13,7 @@ async function boot(env = { ADMIN_TOKEN: 'secret' }, model = createModel({})) {
   const server = await new Promise((r) => { const s = app.listen(0, () => r(s)); });
   const base = `http://127.0.0.1:${server.address().port}`;
   const call = (path, opts = {}) => fetch(base + path, { ...opts, headers: { 'content-type': 'application/json', ...(opts.headers || {}) }, body: opts.body && JSON.stringify(opts.body) }).then(async (r) => ({ status: r.status, body: await r.json() }));
-  return { call, close: () => { server.close(); server.closeAllConnections(); }, store };
+  return { base, call, close: () => { server.close(); server.closeAllConnections(); }, store };
 }
 const input = { city: 'Cairo', district: 'Maadi', property_type: 'apartment', area_sqm: 120, bedrooms: 3, bathrooms: 2 };
 
@@ -50,11 +50,16 @@ test('swappable model: remote model contract is used and failures give 502', asy
   b.close();
 });
 
-test('createModel validates remote response shape', async () => {
+test('createModel: remote contract is used, failures fall back to the labelled stub', async () => {
   const orig = globalThis.fetch;
-  globalThis.fetch = async () => new Response(JSON.stringify({ nope: 1 }), { status: 200 });
+  const feat = { city: 'Cairo', district: 'Maadi', property_type: 'apartment', area_sqm: 100, bedrooms: 2, bathrooms: 1 };
   const m = createModel({ MODEL_URL: 'http://x' });
-  await assert.rejects(() => m.predict({}), /bad "price"/);
+  globalThis.fetch = async () => new Response(JSON.stringify({ nope: 1 }), { status: 200 });
+  const bad = await m.predict(feat);
+  assert.ok(bad.model_version.startsWith('stub'), 'bad remote answer falls back to the stub, labelled');
+  globalThis.fetch = async () => { throw new Error('connection refused'); };
+  const down = await m.predict(feat);
+  assert.ok(down.model_version.startsWith('stub'), 'unreachable remote falls back to the stub, labelled');
   globalThis.fetch = async () => new Response(JSON.stringify({ price: 5, model_version: 'v2' }), { status: 200 });
   assert.equal((await m.predict({})).model_version, 'v2');
   globalThis.fetch = orig;
@@ -117,10 +122,92 @@ test('csv parser handles quotes and CRLF', () => {
   assert.deepEqual(parseCsv('a,b\r\n"x,1","he said ""hi"""\r\n'), [{ a: 'x,1', b: 'he said "hi"' }]);
 });
 
-test('stats', async () => {
+test('stats: totals, histogram, types, districts, monthly trend', async () => {
   const { call, close } = await boot();
-  const r = await call('/api/stats');
-  assert.equal(r.body.listing_count, 20);
-  assert.ok(r.body.by_city.length > 0);
+  const r = (await call('/api/stats')).body;
+  assert.equal(r.listing_count, 20);
+  assert.ok(r.by_city.length > 0 && r.by_type.length > 0 && r.by_district.length > 0);
+  assert.equal(r.price_histogram.reduce((a, b) => a + b.count, 0), 20);
+  assert.equal(r.trend.reduce((a, b) => a + b.count, 0), 20);
+  assert.ok(r.trend.every((t, i, a) => i === 0 || a[i - 1].month < t.month));
+  assert.ok(r.median_price > 0 && r.avg_price_per_sqm > 0);
+  close();
+});
+
+test('stats on empty store do not crash', async () => {
+  const { computeStats } = await import('../src/store.js');
+  const s = computeStats([], 0);
+  assert.equal(s.listing_count, 0);
+  assert.equal(s.median_price, 0);
+  assert.equal(s.price_histogram.length, 8);
+});
+
+test('CSV export of listings and estimates', async () => {
+  const { base, call, close } = await boot();
+  await call('/api/estimate', { method: 'POST', body: input });
+  const l = await fetch(`${base}/api/export/listings.csv?city=Cairo`);
+  assert.match(l.headers.get('content-type'), /text\/csv/);
+  const lines = (await l.text()).trim().split('\n');
+  assert.ok(lines[0].startsWith('id,title,city'));
+  assert.ok(lines.slice(1).every((x) => x.includes('Cairo')));
+  const e = (await (await fetch(`${base}/api/export/estimates.csv`)).text()).trim().split('\n');
+  assert.equal(e.length, 2);
+  assert.ok(e[1].includes('stub-0.1'));
+  close();
+});
+
+test('companies: demo seed is flagged, stats aggregate per company', async () => {
+  const { call, close } = await boot();
+  const r = (await call('/api/companies')).body;
+  assert.ok(r.length > 0);
+  assert.ok(r.every((c) => c.is_demo === true), 'seed companies are all flagged demo');
+  assert.ok(r.every((c) => c.listings > 0 && c.min_price_per_sqm > 0));
+  const s = (await call('/api/stats')).body;
+  assert.ok(s.by_company.length > 0);
+  assert.ok(s.by_company.every((c) => c.is_demo));
+  close();
+});
+
+test('estimate returns best offers by company, cheapest per sqm first, demo-flagged', async () => {
+  const { call, close, store } = await boot();
+  await store.addCompany('Real Developer Co', false);
+  await store.addListings([
+    { ...input, title: 'Cheap', asking_price: 2000000, source: 'ingest', company: 'Real Developer Co' },
+    { ...input, title: 'Pricey', asking_price: 9000000, source: 'ingest', company: 'Real Developer Co' },
+  ]);
+  const r = await call('/api/estimate', { method: 'POST', body: input });
+  assert.equal(r.status, 200);
+  assert.ok(Array.isArray(r.body.offers) && r.body.offers.length > 0);
+  for (let i = 1; i < r.body.offers.length; i++) assert.ok(r.body.offers[i - 1].price_per_sqm <= r.body.offers[i].price_per_sqm);
+  const cheap = r.body.offers.find((o) => o.title === 'Cheap');
+  assert.equal(cheap.company_name, 'Real Developer Co');
+  assert.equal(cheap.company_is_demo, false, 'ingested companies are not flagged demo');
+  close();
+});
+
+test('ingest CSV with a company column creates a non-demo company', async () => {
+  const { call, close } = await boot();
+  const csv = 'title,city,district,property_type,area_sqm,bedrooms,bathrooms,asking_price,company\nFlat,Cairo,Maadi,apartment,100,2,1,3000000,Real Developer Co\n';
+  const r = await call('/api/admin/ingest', { method: 'POST', headers: { 'x-admin-token': 'secret' }, body: { csv } });
+  assert.equal(r.body.inserted, 1);
+  const cs = (await call('/api/companies')).body;
+  const rc = cs.find((c) => c.name === 'Real Developer Co');
+  assert.ok(rc && rc.is_demo === false && rc.listings === 1);
+  close();
+});
+
+test('admin ping gates the console; reseed regenerates demo data only', async () => {
+  const { call, close, store } = await boot();
+  assert.equal((await call('/api/admin/ping')).status, 401);
+  const h = { 'x-admin-token': 'secret' };
+  assert.equal((await call('/api/admin/ping', { headers: h })).body.ok, true);
+  await store.addListings([{ ...input, title: 'Real row', asking_price: 1000000, source: 'ingest', company: 'Real Developer Co' }]);
+  const r = await call('/api/admin/reseed-demo', { method: 'POST', headers: h });
+  assert.equal(r.body.ok, true);
+  assert.equal(r.body.demo_companies, 6);
+  assert.ok(store.listings.some((l) => l.title === 'Real row'), 'real data survives reseed');
+  assert.equal(store.listings.filter((l) => l.source === 'demo').length, 60, 'fresh demo set seeded');
+  assert.equal(store.companies.length, 7, '6 demo companies + the real one');
+  assert.equal(store.companies.find((c) => c.name === 'Real Developer Co').is_demo, false);
   close();
 });

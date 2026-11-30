@@ -21,4 +21,7 @@ export const featuresSchema = z.object({
 export const listingSchema = featuresSchema.extend({
   title: z.string().trim().min(1).max(160),
   asking_price: z.coerce.number().positive(),
+  listed_on: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'use YYYY-MM-DD').optional().or(z.literal('').transform(() => undefined)),
+  // Optional developer/seller name. Resolved to a companies row by the store.
+  company: z.string().trim().min(1).max(120).optional().or(z.literal('').transform(() => undefined)),
 });

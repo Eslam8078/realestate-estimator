@@ -4,6 +4,7 @@ import { timingSafeEqual } from 'node:crypto';
 import { z } from 'zod';
 import { featuresSchema, listingSchema } from './schema.js';
 import { parseCsv } from './csv.js';
+import { demoListings } from './seedData.js';
 
 const optNum = z.preprocess((v) => (v === '' || v == null ? undefined : v), z.coerce.number().optional());
 const filterSchema = z.object({
@@ -47,7 +48,9 @@ export function createApp({ store, model, env = process.env, staticDir }) {
     // Comparables: same city + type, closest in area
     const comps = (await store.listListings({ city: p.data.city, property_type: p.data.property_type, limit: 200 }))
       .sort((a, b) => Math.abs(a.area_sqm - p.data.area_sqm) - Math.abs(b.area_sqm - p.data.area_sqm)).slice(0, 5);
-    res.json({ id: saved.id, price: out.price, low: out.low, high: out.high, model_version: out.model_version, is_stub: out.model_version.startsWith('stub'), comparables: comps });
+    // Best offers: cheapest company listings for similar specs (per sqm).
+    const offers = await store.bestOffers(p.data, 3);
+    res.json({ id: saved.id, price: out.price, low: out.low, high: out.high, model_version: out.model_version, is_stub: out.model_version.startsWith('stub'), comparables: comps, offers });
   }));
 
   app.get('/api/estimates', wrap(async (_req, res) => res.json(await store.listEstimates(50))));
@@ -65,9 +68,30 @@ export function createApp({ store, model, env = process.env, staticDir }) {
     res.json(rows.map((l) => ({ ...l, price_per_sqm: Math.round(l.asking_price / l.area_sqm) })));
   }));
 
+  // CSV exports (Excel opens these directly)
+  const csvCell = (v) => { const t = v == null ? '' : String(v); return /[",\n]/.test(t) ? `"${t.replace(/"/g, '""')}"` : t; };
+  const toCsv = (cols, rows) => [cols.join(','), ...rows.map((r) => cols.map((c) => csvCell(r[c])).join(','))].join('\n') + '\n';
+  app.get('/api/export/listings.csv', wrap(async (req, res) => {
+    const p = filterSchema.safeParse(req.query);
+    if (!p.success) return bad(res, p.error);
+    const rows = await store.listListings({ ...p.data, limit: 5000 });
+    res.type('text/csv').set('content-disposition', 'attachment; filename="listings.csv"')
+      .send(toCsv(['id', 'title', 'city', 'district', 'property_type', 'area_sqm', 'bedrooms', 'bathrooms', 'floor', 'year_built', 'asking_price', 'listed_on'], rows));
+  }));
+  app.get('/api/export/estimates.csv', wrap(async (_req, res) => {
+    const rows = (await store.listEstimates(500)).map((e) => ({ id: e.id, created_at: e.created_at, city: e.input.city, district: e.input.district, property_type: e.input.property_type, area_sqm: e.input.area_sqm, bedrooms: e.input.bedrooms, predicted_price: e.predicted_price, low: e.low, high: e.high, model_version: e.model_version }));
+    res.type('text/csv').set('content-disposition', 'attachment; filename="estimates.csv"')
+      .send(toCsv(['id', 'created_at', 'city', 'district', 'property_type', 'area_sqm', 'bedrooms', 'predicted_price', 'low', 'high', 'model_version'], rows));
+  }));
+
   app.get('/api/stats', wrap(async (_req, res) => res.json(await store.stats())));
 
+  // Companies / developers, cheapest average price per sqm first.
+  app.get('/api/companies', wrap(async (_req, res) => res.json(await store.listCompanies())));
+
   // ---- admin ----
+  // Token check for the admin console sign-in.
+  app.get('/api/admin/ping', admin, wrap(async (_req, res) => res.json({ ok: true })));
   app.post('/api/admin/listings', admin, wrap(async (req, res) => {
     const p = listingSchema.safeParse(req.body);
     if (!p.success) return bad(res, p.error);
@@ -97,6 +121,16 @@ export function createApp({ store, model, env = process.env, staticDir }) {
     });
     const inserted = await store.addListings(good);
     res.json({ received: rows.length, inserted: inserted.length, rejected: errors.length, errors: errors.slice(0, 50) });
+  }));
+
+  /**
+   * Regenerate the demo dataset: removes demo listings and demo companies,
+   * then seeds a fresh synthetic set. Real (ingested/manual) data is untouched.
+   */
+  app.post('/api/admin/reseed-demo', admin, wrap(async (_req, res) => {
+    await store.clearDemo();
+    const inserted = await store.addListings(demoListings());
+    res.json({ ok: true, demo_listings: inserted.length, demo_companies: (await store.listCompanies()).filter((c) => c.is_demo).length });
   }));
 
   if (staticDir) {

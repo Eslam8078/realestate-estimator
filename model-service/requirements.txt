@@ -1,0 +1,9 @@
+fastapi>=0.110
+uvicorn[standard]>=0.29
+pydantic>=2.6
+joblib>=1.3
+# Only needed for make_example_model.py (placeholder) or joblib/pickle models:
+scikit-learn>=1.4
+# Only needed for ONNX models:
+# onnxruntime>=1.17
+# numpy>=1.26

@@ -6,3 +6,5 @@ export function toQuery(o: Record<string, string | number | undefined>) {
   const s = p.toString();
   return s ? `?${s}` : '';
 }
+export const compact = (n: number) => (n >= 1e6 ? `${+(n / 1e6).toFixed(1)}M` : n >= 1e3 ? `${Math.round(n / 1e3)}K` : String(Math.round(n)));
+export const monthLabel = (ym: string) => new Date(`${ym}-01T00:00:00Z`).toLocaleDateString('en-US', { month: 'short', year: '2-digit', timeZone: 'UTC' });
