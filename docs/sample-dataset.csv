@@ -1,0 +1,4 @@
+title,city,district,property_type,area_sqm,bedrooms,bathrooms,floor,year_built,has_parking,has_elevator,asking_price
+"Bright flat, Maadi",Cairo,Maadi,apartment,120,3,2,4,2012,true,true,4200000
+Studio near metro,Cairo,Nasr City,studio,45,0,1,2,2018,false,true,1300000
+Family villa,Giza,Sheikh Zayed,villa,350,5,4,0,2020,true,false,16500000

@@ -1,0 +1,15 @@
+services:
+  - type: web
+    name: realestate-estimator
+    runtime: docker
+    plan: free
+    healthCheckPath: /api/health
+    envVars:
+      - key: DATABASE_URL
+        sync: false
+      - key: ADMIN_TOKEN
+        generateValue: true
+      - key: SEED_DEMO
+        value: "1"
+      - key: MODEL_URL
+        sync: false

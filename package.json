@@ -1,0 +1,13 @@
+{
+  "name": "realestate-estimator",
+  "version": "1.0.0",
+  "private": true,
+  "workspaces": ["server", "web"],
+  "scripts": {
+    "dev:server": "npm -w server run dev",
+    "dev:web": "npm -w web run dev",
+    "build": "npm -w web run build",
+    "start": "npm -w server start",
+    "test": "npm -w server test && npm -w web test"
+  }
+}
