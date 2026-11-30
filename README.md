@@ -4,6 +4,11 @@ Full-stack app: describe a property (location, type, size, rooms, features) and 
 
 **Stack:** React 18 + TypeScript + Vite, Node/Express API, Zod validation, Postgres (Supabase) via `pg`.
 
+**Live demo:** https://realestate-estimator.vercel.app (listings are synthetic demo data)
+
+![Dashboard](docs/screenshots/dashboard.png)
+![Listings](docs/screenshots/listings.png)
+
 > ## IMPORTANT: the price model is a STUB
 > `server/src/model/stub.js` is a hand-written formula with made-up per-city prices. It is **not machine learning** and its numbers are **not real market estimates**. The UI shows a yellow "placeholder" warning while the stub is active.
 > Everything else (API, database, dashboard, ingest) is real and tested. Only the model and the real dataset are waiting for the data team.
