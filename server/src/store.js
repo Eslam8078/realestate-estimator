@@ -57,8 +57,11 @@ export function computeStats(listings, estimateCount) {
 const num = (r) => ({ ...r, id: Number(r.id), area_sqm: Number(r.area_sqm), asking_price: Number(r.asking_price) });
 
 export class PgStore {
+  // url: full connection string, or undefined to use the standard PGHOST/PGPORT/PGUSER/PGPASSWORD/PGDATABASE env vars.
   constructor(url) {
-    this.pool = new pg.Pool({ connectionString: url, ssl: /localhost|127\.0\.0\.1/.test(url) ? false : { rejectUnauthorized: false }, max: 5 });
+    const host = url || process.env.PGHOST || '';
+    const local = /localhost|127\.0\.0\.1/.test(host);
+    this.pool = new pg.Pool({ ...(url ? { connectionString: url } : {}), ssl: local ? false : { rejectUnauthorized: false }, max: 3 });
   }
   async init() {
     const sql = readFileSync(new URL('../../db/schema.sql', import.meta.url), 'utf8');
@@ -104,5 +107,5 @@ export class PgStore {
 }
 
 export function createStore(env = process.env) {
-  return env.DATABASE_URL ? new PgStore(env.DATABASE_URL) : new MemoryStore();
+  return env.DATABASE_URL || env.PGHOST ? new PgStore(env.DATABASE_URL) : new MemoryStore();
 }

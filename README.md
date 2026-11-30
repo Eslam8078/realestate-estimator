@@ -50,7 +50,7 @@ npm test
 Dev mode: `npm run dev:server` and `npm run dev:web` (Vite proxies `/api` to port 4000).
 
 ## Database (Supabase)
-Create a free Supabase project, copy the Postgres connection string into `DATABASE_URL`. Tables are created on server start from `db/schema.sql`. Seeded demo listings (`SEED_DEMO=1`) are **synthetic random data**, not real listings.
+Create a free Supabase project. Use the **Transaction pooler** connection (IPv4, needed on Vercel/serverless) and set either `DATABASE_URL` (full string) or the standard `PGHOST`, `PGPORT`, `PGUSER`, `PGPASSWORD`, `PGDATABASE` variables. Tables are created on server start from `db/schema.sql`. Seeded demo listings (`SEED_DEMO=1`) are **synthetic random data**, not real listings.
 
 ## Deploy (free, no card)
 - **Vercel**: import the repo. `vercel.json` builds the SPA (`web/dist`) and `api/index.js` runs the Express app as a serverless function. Env vars: `DATABASE_URL` (Supabase), `ADMIN_TOKEN`, `SEED_DEMO=1`, optional `MODEL_URL`. Without `DATABASE_URL` the in-memory store resets on every cold start, so data is not kept.
