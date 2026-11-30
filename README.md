@@ -52,8 +52,9 @@ Dev mode: `npm run dev:server` and `npm run dev:web` (Vite proxies `/api` to por
 ## Database (Supabase)
 Create a free Supabase project, copy the Postgres connection string into `DATABASE_URL`. Tables are created on server start from `db/schema.sql`. Seeded demo listings (`SEED_DEMO=1`) are **synthetic random data**, not real listings.
 
-## Deploy
-`Dockerfile` serves the API and the built frontend from one container. `render.yaml` is a Render blueprint (free plan). Set `DATABASE_URL` (Supabase) so data survives restarts.
+## Deploy (free, no card)
+- **Vercel**: import the repo. `vercel.json` builds the SPA (`web/dist`) and `api/index.js` runs the Express app as a serverless function. Env vars: `DATABASE_URL` (Supabase), `ADMIN_TOKEN`, `SEED_DEMO=1`, optional `MODEL_URL`. Without `DATABASE_URL` the in-memory store resets on every cold start, so data is not kept.
+- **Docker**: `Dockerfile` serves API and frontend from one container, for any container host.
 
 ## Tests
 11 API tests (node:test: validation, model swap contract, 502 handling, filters, compare, admin auth, CSV ingest) and 3 web tests (vitest). CI runs both and the build.
